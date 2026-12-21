@@ -1,0 +1,27 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: mfs-wallet-mysql
+    environment:
+      MYSQL_DATABASE: mfs_wallet
+      MYSQL_USER: mfs_app
+      MYSQL_PASSWORD: mfs_secret_change_me
+      MYSQL_ROOT_PASSWORD: mfs_root_change_me
+    ports:
+      - "3306:3306"
+    command:
+      - --transaction-isolation=READ-COMMITTED
+      - --innodb-lock-wait-timeout=10
+      - --innodb-print-all-deadlocks=ON
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-pmfs_root_change_me"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    volumes:
+      - mfs_mysql_data:/var/lib/mysql
+
+volumes:
+  mfs_mysql_data:
