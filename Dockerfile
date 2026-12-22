@@ -1,16 +1,15 @@
 # =============================================================================
 # Multi-stage Dockerfile for BDT MFS Wallet Core (Java 21 / Spring Boot 3.3)
 # =============================================================================
-FROM eclipse-temurin:21-jdk-jammy AS builder
+FROM maven:3.9.9-eclipse-temurin-21 AS builder
 WORKDIR /workspace
 
-# Cache Maven wrapper and dependencies before copying application sources
-COPY .mvn/ .mvn/
-COPY mvnw pom.xml ./
-RUN chmod +x mvnw && ./mvnw dependency:go-offline -B
+# Cache Maven dependencies before copying application sources
+COPY pom.xml ./
+RUN mvn dependency:go-offline -B
 
 COPY src/ src/
-RUN ./mvnw package -DskipTests -B
+RUN mvn package -DskipTests -B
 
 FROM eclipse-temurin:21-jre-jammy AS runtime
 WORKDIR /app

@@ -18,17 +18,27 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Eclipse Temurin JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
 
       - name: Verify Docker availability for Testcontainers
-        run: docker info --format 'Docker Engine {{.ServerVersion}}'
+        run: docker info --format 'Docker Engine {{.ServerVersion}} (API {{.ServerVersion}})'
 
       - name: Run full unit + real MySQL 8 Testcontainers suite
         run: ./mvnw test -B
+
+      - name: Enforce zero skipped Testcontainers tests in CI
+        run: |
+          SKIPPED=$(grep -h 'skipped="' target/surefire-reports/TEST-*.xml | sed -E 's/.*skipped="([0-9]+)".*/\1/' | awk '{s+=$1} END {print s+0}')
+          TESTS=$(grep -h 'tests="' target/surefire-reports/TEST-*.xml | sed -E 's/.*tests="([0-9]+)".*/\1/' | awk '{s+=$1} END {print s+0}')
+          echo "Total tests executed: $TESTS (skipped: $SKIPPED)"
+          if [ "$SKIPPED" -ne 0 ] || [ "$TESTS" -lt 40 ]; then
+            echo "ERROR: Expected >= 40 executed tests with 0 skipped (got tests=$TESTS, skipped=$SKIPPED)"
+            exit 1
+          fi
 
       - name: Publish Surefire test reports
         if: always()
