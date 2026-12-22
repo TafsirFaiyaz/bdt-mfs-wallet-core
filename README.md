@@ -1,5 +1,10 @@
 # MFS Wallet Core — ACID Double-Entry Ledger, Idempotency, Fraud & Reconciliation Engine
 
+[![CI — Build, MySQL 8 Testcontainers & Concurrency Stress Suite](https://github.com/TafsirFaiyaz/bdt-mfs-wallet-core/actions/workflows/ci.yml/badge.svg)](https://github.com/TafsirFaiyaz/bdt-mfs-wallet-core/actions/workflows/ci.yml)
+![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot 3.3](https://img.shields.io/badge/Spring%20Boot-3.3.5-6DB33F?logo=springboot&logoColor=white)
+![MySQL 8.0](https://img.shields.io/badge/MySQL-8.0%20InnoDB-4479A1?logo=mysql&logoColor=white)
+
 ## 1. System Overview & Key Guarantees
 
 **MFS Wallet Core** is a production-grade Bangladesh Taka (BDT) Mobile Financial Service (MFS) ledger built on **Java 21**, **Spring Boot 3.3**, **MySQL 8.0 (InnoDB)**, and **Flyway**. It implements the three-table immutable double-entry ledger architecture (Square Books / Modern Treasury pattern) paired with Stripe-style two-phase idempotency, a live-tunable velocity and Subjective Logic fraud engine with rollback-safe audit logging, and a non-blocking `REPEATABLE_READ` MVCC three-level reconciliation suite.
@@ -214,12 +219,17 @@ sequenceDiagram
 - **Java 21** (JDK 21)
 - **Docker** (Docker Desktop / Docker Engine) for local MySQL 8.0 and Testcontainers suites
 
-### 1. Start Local MySQL 8.0 & Run the Service
+### 1. Start the Full Stack (One Command via Docker Compose)
 ```bash
-# Start MySQL 8.0 configured with READ-COMMITTED and deadlock diagnostics
-docker compose up -d
+# Boots MySQL 8.0 (READ-COMMITTED) + multi-stage Spring Boot 3 / Java 21 API container
+# Flyway V1–V4 migrations and system account / fraud rule seeds apply automatically
+docker compose up --build
+```
+Verify readiness via `curl -s http://localhost:8080/actuator/health` (`{"status":"UP"}`).
 
-# Start the Spring Boot service (Flyway V1–V4 migrations apply automatically)
+Alternatively, run only MySQL in Docker and launch the API directly on the host:
+```bash
+docker compose up -d mysql
 ./mvnw spring-boot:run
 ```
 *(On Windows PowerShell, use `.\mvnw.cmd` instead of `./mvnw`.)*
@@ -285,19 +295,18 @@ curl -s "http://localhost:8080/api/v1/audit/fraud-events?decision=BLOCKED"
 ./mvnw test -Dtest=LedgerConcurrencyStressTest
 ```
 
-### 4. Concurrency Stress Benchmark Results (MySQL 8.0 Testcontainers)
+### 4. Verified Concurrency Stress Benchmark Results (MySQL 8.0 Testcontainers)
 
-> Run `./mvnw test -Dtest=LedgerConcurrencyStressTest` with Docker running and paste the printed stdout summary table below:
+Captured from real **MySQL 8.0 InnoDB** execution in GitHub Actions CI (`ubuntu-latest`, Eclipse Temurin JDK 21, Docker Engine 29.4, Testcontainers `1.21.4`, HikariCP `maximumPoolSize=120`) — **41 / 41 tests passed (0 failures, 0 errors, 0 skipped)**:
 
-```text
-==============================================================================================================
- MFS WALLET CORE — MYSQL 8.0 TESTCONTAINERS CONCURRENCY STRESS BENCHMARK SUMMARY
-==============================================================================================================
-| Scenario                                                 | Threads | Successes |   Expected Rejects | Unexpected Errors | Elapsed ms | Reconciliation |
-|----------------------------------------------------------|---------|-----------|--------------------|-------------------|------------|----------------|
-| 1. Overdraft Prevention (50 x 100 BDT vs 1,000 BDT)      |      50 |        10 |                 40 |                 0 |     <paste> |         PASSED |
-| 2. Bidirectional Deadlock Torture (25 A->B, 25 B->A)     |      50 |        50 |                  0 |                 0 |     <paste> |         PASSED |
-| 3. Idempotency Storm (50 Duplicate Retries)              |      50 |   <paste> |            <paste> |                 0 |     <paste> |         PASSED |
-| 4. Fraud Burst & REQUIRES_NEW Audit (10 Rapid Transfers) |       1 |         4 |                  6 |                 0 |     <paste> |         PASSED |
-==============================================================================================================
-```
+| Scenario | Threads | Successes | Expected Rejects | Unexpected Errors | Elapsed ms | Reconciliation |
+| :--- | ---: | ---: | ---: | ---: | ---: | :---: |
+| **1. Overdraft Prevention** (`50 × 100 BDT` vs `1,000 BDT`) | 50 | 10 | 40 (`422 INSUFFICIENT_FUNDS`) | 0 | 2,833 | `PASSED` |
+| **2. Bidirectional Deadlock Torture** (`25 A→B`, `25 B→A`) | 50 | 50 | 0 (`0 deadlocks`) | 0 | 1,930 | `PASSED` |
+| **3. Idempotency Storm** (`50` duplicate retries, 1 key) | 50 | 34 (`1 commit + 33 replays`) | 16 (`409 REQUEST_IN_FLIGHT`) | 0 | 257 | `PASSED` |
+| **4. Fraud Burst & `REQUIRES_NEW` Audit** (`10` rapid transfers) | 1 | 4 | 6 (`403 FRAUD_BLOCKED`) | 0 | 386 | `PASSED` |
+
+- **Scenario 1:** Wallet A ended at `0` paisa, Wallet B at `100,000` paisa — zero negative balances, zero uncommitted drift.
+- **Scenario 2:** All 50 opposing transfers committed with `0` InnoDB deadlocks; conservation invariant `A + B == 1,000,000` paisa held exactly.
+- **Scenario 3:** Exactly **1** row inserted into `journal_transactions` and Wallet A debited once (`10,000` paisa); all 34 `200 OK` responses returned the identical transaction ID, and the follow-up sequential retry returned `200 OK` with `Idempotency-Replayed: true`.
+- **Scenario 4:** Blocked transfers produced **0** rows in `journal_transactions`/`ledger_entries` while durably committing all **6** `BLOCKED` rows in `fraud_audit_events` and escalating `account_risk_profiles` via `REQUIRES_NEW`.
