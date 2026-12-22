@@ -13,6 +13,7 @@ services:
       - --transaction-isolation=READ-COMMITTED
       - --innodb-lock-wait-timeout=10
       - --innodb-print-all-deadlocks=ON
+      - --log-bin-trust-function-creators=ON
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
     healthcheck:

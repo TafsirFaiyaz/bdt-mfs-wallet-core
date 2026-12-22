@@ -20,7 +20,8 @@ public abstract class AbstractMySqlIntegrationTest {
             .withCommand(
                     "--transaction-isolation=READ-COMMITTED",
                     "--innodb-lock-wait-timeout=15",
-                    "--max-connections=200"
+                    "--max-connections=200",
+                    "--log-bin-trust-function-creators=ON"
             );
 
     static {
